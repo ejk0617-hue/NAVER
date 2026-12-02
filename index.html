@@ -528,6 +528,11 @@
 
   /* ---------- 프로모션: 스프레드시트형 표 (제안리스트/선정리스트/셋팅 체크리스트) ---------- */
   .sheet-wrap{background:#fff;border:1px solid var(--border);border-radius:12px;overflow:auto;max-height:74vh;}
+  table.rv-table{border-collapse:collapse;min-width:1500px;font-size:13px;}
+  table.rv-table th,table.rv-table td{border:1px solid #E3E6EB;padding:3px 6px;white-space:nowrap;}
+  table.rv-table thead th{background:#F6F7F9;position:sticky;top:0;}
+  table.rv-table .sheet-input{border:1px solid transparent;background:transparent;padding:3px 4px;}
+  table.rv-table .sheet-input:focus{border-color:var(--accent);background:#fff;outline:none;}
   table.sheet-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px;table-layout:fixed;}
   .ss-copy-cell{cursor:pointer;transition:background .12s;}
   .ss-copy-cell:hover{background:#EEF0F3 !important;}
@@ -692,6 +697,7 @@ const YEAR = 2026;
 const MONTHS = [1,2,3,4,5,6,7,8,9,10,11,12];
 
 /* 좌측 메뉴 구조: 대카테고리(그룹) + 중카테고리(하위 메뉴). type:'single'은 그룹 없이 단독 메뉴 */
+const REVIEW_DEFAULT_STORES = ['VSL','갸스비','그란츠','덴탈프로','드롬팔스','마조렛','라움365','로버츠베리에','로트벡쉔','리틀타익스','원더비','클레보스','자이스','코어루틴','후','하늘비행','리플클레식'];
 const NAV_GROUPS = [
   {key:'dashboard', type:'single', sectionKey:'dashboard', label:'대시보드', color:'#2F6FED'},
   {key:'promotion', type:'group', label:'프로모션', color:'#E0578C', children:[
@@ -723,6 +729,7 @@ const NAV_GROUPS = [
   ]},
   {key:'smartstore', type:'group', label:'스마트스토어', color:'#8B5CF6', children:[
     {sectionKey:'self_promo', label:'자체기획전', color:'#8B5CF6'},
+    {sectionKey:'review_event', label:'리뷰이벤트', color:'#E8590C'},
   ]},
 ];
 
@@ -1321,6 +1328,8 @@ function handleRemoteStateUpdate(rawRemoteState){
       state.promotion.selections = mergeById(state.promotion.selections, serverPromo.selections||[], mergedDeleted.selections);
       state.promotion.checklist = mergeById(state.promotion.checklist, serverPromo.checklist||[], mergedDeleted.checklist);
       state.promotion.selfPromos = mergeById(state.promotion.selfPromos, serverPromo.selfPromos||[], mergedDeleted.selfPromos);
+      state.promotion.reviewEvents = mergeById(state.promotion.reviewEvents, serverPromo.reviewEvents||[], {});
+      state.promotion.reviewStores = mergeReviewStores(state.promotion.reviewStores, serverPromo.reviewStores);
     }
     if(state.live) state.live.schedule = mergeById(state.live.schedule, serverLive.schedule||[], mergedDeleted.liveSchedule);
     if(state.fulfillment){ state.fulfillment.items = mergeById(state.fulfillment.items, serverFulfillment.items||[], mergedDeleted.fulfillmentItems); state.fulfillment.lastInbound = mergeLastInbound(state.fulfillment.lastInbound, serverFulfillment.lastInbound); }
@@ -1332,6 +1341,8 @@ function handleRemoteStateUpdate(rawRemoteState){
     const localSelections = (state.promotion && state.promotion.selections) || [];
     const localChecklist = (state.promotion && state.promotion.checklist) || [];
     const localSelfPromos = (state.promotion && state.promotion.selfPromos) || [];
+    const localReviewEvents = (state.promotion && state.promotion.reviewEvents) || [];
+    const localReviewStores = (state.promotion && state.promotion.reviewStores) || [];
     const localLiveSchedule = (state.live && state.live.schedule) || [];
     const localFulfillItems = (state.fulfillment && state.fulfillment.items) || [];
     const localLastInbound = (state.fulfillment && state.fulfillment.lastInbound) || {};
@@ -1348,6 +1359,8 @@ function handleRemoteStateUpdate(rawRemoteState){
       state.promotion.selections = mergeById(localSelections, state.promotion.selections, mergedDeleted.selections);
       state.promotion.checklist = mergeById(localChecklist, state.promotion.checklist, mergedDeleted.checklist);
       state.promotion.selfPromos = mergeById(localSelfPromos, state.promotion.selfPromos, mergedDeleted.selfPromos);
+      state.promotion.reviewEvents = mergeById(localReviewEvents, state.promotion.reviewEvents, {});
+      state.promotion.reviewStores = mergeReviewStores(localReviewStores, state.promotion.reviewStores);
     }
     if(state.live) state.live.schedule = mergeById(localLiveSchedule, state.live.schedule, mergedDeleted.liveSchedule);
     if(state.fulfillment){ state.fulfillment.items = mergeById(localFulfillItems, state.fulfillment.items, mergedDeleted.fulfillmentItems); state.fulfillment.lastInbound = mergeLastInbound(localLastInbound, state.fulfillment.lastInbound); }
@@ -1710,6 +1723,7 @@ function render(){
       case 'fulfillment_inbound_calc': main.innerHTML = renderFulfillmentInboundCalc(); break;
       case 'fulfillment_items': main.innerHTML = renderFulfillmentItems(); break;
       case 'self_promo': main.innerHTML = renderSelfPromo(); break;
+      case 'review_event': main.innerHTML = renderReviewEvent(); break;
       case 'smartstore_sales': main.innerHTML = renderSmartstoreDashboard(); break;
       case 'weekly_meeting': main.innerHTML = renderWeeklyMeeting(); break;
       case 'smartstore_calc': main.innerHTML = renderSmartstoreCalc(); break;
@@ -4578,6 +4592,8 @@ function ensurePromotion(){
   if(!state.promotion.checklistFilter || typeof state.promotion.checklistFilter!=='object') state.promotion.checklistFilter = {};
   if(!state.promotion.brandLinks || typeof state.promotion.brandLinks!=='object') state.promotion.brandLinks = {};
   if(!Array.isArray(state.promotion.selfPromos)) state.promotion.selfPromos = []; // 스마트스토어 > 자체기획전
+  if(!Array.isArray(state.promotion.reviewEvents)) state.promotion.reviewEvents = []; // 스마트스토어 > 리뷰이벤트 (월별 기록)
+  if(!Array.isArray(state.promotion.reviewStores)) state.promotion.reviewStores = REVIEW_DEFAULT_STORES.slice(); // 리뷰이벤트 스토어 목록
   if(state.promotion.sheetSyncUrl===undefined) state.promotion.sheetSyncUrl = '';
   if(state.promotion.proposeCalendarId===undefined) state.promotion.proposeCalendarId = '';
   if(state.promotion.selectedCalendarId===undefined) state.promotion.selectedCalendarId = '';
@@ -8923,6 +8939,127 @@ function deleteSelfPromo(){
   selfPromoModal = null;
   saveState(); render();
 }
+/* =========================================================================
+   스마트스토어 > 리뷰이벤트 — 월별로 스토어별 선정수·응모리뷰수·당첨자를 기록한다
+   (promo.reviewEvents: [{id:'rv-2026-11', month:'2026-11', publishDate:'', rows:{스토어:{count,applicants,done,winners:[최대 10명]}}}])
+   ========================================================================= */
+const REVIEW_BENEFIT = 5000; // 혜택은 5,000원 고정
+const REVIEW_MAX_WINNERS = 10;
+function sortKo(arr){ const han = x=>/^[가-힣]/.test(String(x)); return arr.slice().sort((a,b)=> (han(a)-han(b)) || String(a).localeCompare(String(b),'ko')); } // 영문 시작(VSL)이 맨 위, 그다음 가나다순
+function mergeReviewStores(a, b){ return sortKo(Array.from(new Set([].concat(Array.isArray(a)?a:[], Array.isArray(b)?b:[])))); }
+let reviewView = null;
+function ensureReviewView(){
+  if(!reviewView){ const t = todayStr(); reviewView = {y:Number(t.slice(0,4)), m:Number(t.slice(5,7))}; }
+  return reviewView;
+}
+function reviewMonthKey(){ const v = ensureReviewView(); return v.y+'-'+String(v.m).padStart(2,'0'); }
+function reviewShift(n){ const v = ensureReviewView(); const d = new Date(v.y, v.m-1+n, 1); reviewView = {y:d.getFullYear(), m:d.getMonth()+1}; render(); }
+function reviewToday(){ reviewView = null; render(); }
+function reviewRecord(create){
+  const promo = ensurePromotion(); const key = reviewMonthKey();
+  let rec = promo.reviewEvents.find(x=>x.month===key);
+  if(!rec && create){ rec = {id:'rv-'+key, month:key, publishDate:'', rows:{}}; promo.reviewEvents.push(rec); }
+  if(rec && (!rec.rows || typeof rec.rows!=='object')) rec.rows = {};
+  return rec;
+}
+function reviewRow(store, create){
+  const rec = reviewRecord(create); if(!rec) return null;
+  let r = rec.rows[store];
+  if(!r && create){ r = rec.rows[store] = {count:'', applicants:'', done:false, winners:[]}; }
+  return r || null;
+}
+function reviewSet(store, field, value){
+  const rec = reviewRecord(true); const r = reviewRow(store, true);
+  if(field==='count' || field==='applicants'){ const n = String(value).replace(/[^0-9]/g,''); r[field] = n===''?'':Number(n); }
+  else if(field==='done'){ r.done = !!value; }
+  touch(rec); saveState(); render();
+}
+function reviewSetWinner(store, idx, value){
+  const rec = reviewRecord(true); const r = reviewRow(store, true);
+  if(!Array.isArray(r.winners)) r.winners = [];
+  r.winners[idx] = String(value).trim();
+  touch(rec); saveState(); render();
+}
+function reviewSetPublish(value){ const rec = reviewRecord(true); rec.publishDate = value; touch(rec); saveState(); render(); }
+function reviewAddStore(){
+  const name = (prompt('추가할 스토어명을 입력하세요') || '').trim(); if(!name) return;
+  const promo = ensurePromotion();
+  if(promo.reviewStores.includes(name)){ alert('이미 있는 스토어예요.'); return; }
+  promo.reviewStores = sortKo(promo.reviewStores.concat(name));
+  saveState(); render();
+}
+function reviewCopyCounts(){
+  const v = ensureReviewView(); const d = new Date(v.y, v.m-2, 1);
+  const prevKey = d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+  const prev = ensurePromotion().reviewEvents.find(x=>x.month===prevKey);
+  if(!prev){ alert('지난달 기록이 없어요.'); return; }
+  const rec = reviewRecord(true); let n = 0;
+  Object.keys(prev.rows||{}).forEach(st=>{ const pc = prev.rows[st].count; if(pc!=='' && pc!==undefined){ reviewRow(st,true).count = pc; n++; } });
+  touch(rec); saveState(); render();
+}
+function renderReviewEvent(){
+  const promo = ensurePromotion(); const v = ensureReviewView(); const esc = dashEsc;
+  const rec = reviewRecord(false); const stores = sortKo(promo.reviewStores);
+  const fmt = n => Number(n).toLocaleString('ko-KR');
+  let tCount = 0, tBudget = 0, tApp = 0;
+  const q = x => String(x).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+  const rowsHtml = stores.map(st=>{
+    const r = (rec && rec.rows[st]) || {count:'', applicants:'', done:false, winners:[]};
+    const cnt = r.count===''||r.count===undefined ? '' : Number(r.count);
+    const app = r.applicants===''||r.applicants===undefined ? '' : Number(r.applicants);
+    const budget = cnt==='' ? '' : cnt*REVIEW_BENEFIT;
+    const ratio = (cnt!=='' && app) ? (cnt/app*100).toFixed(2)+'%' : '-';
+    if(cnt!=='') { tCount += cnt; tBudget += budget; } if(app!=='') tApp += app;
+    const w = Array.isArray(r.winners) ? r.winners : [];
+    const over = cnt!=='' && w.filter(x=>x).length > cnt;
+    return `<tr>
+      <td class="rv-store" style="font-weight:600">${esc(st)}</td>
+      <td style="text-align:center"><input type="checkbox" ${r.done?'checked':''} onchange="reviewSet('${q(st)}','done',this.checked)" style="accent-color:var(--accent)"></td>
+      <td><input class="sheet-input" inputmode="numeric" style="text-align:right;width:56px" value="${cnt}" onchange="reviewSet('${q(st)}','count',this.value)"></td>
+      <td style="text-align:right">${fmt(REVIEW_BENEFIT)}</td>
+      <td style="text-align:right">${budget===''?'':fmt(budget)}</td>
+      <td style="text-align:right">${ratio}</td>
+      <td><input class="sheet-input" inputmode="numeric" style="text-align:right;width:70px" value="${app===''?'':fmt(app)}" onchange="reviewSet('${q(st)}','applicants',this.value)"></td>
+      ${Array.from({length:REVIEW_MAX_WINNERS},(_,i)=>`<td><input class="sheet-input" style="width:104px${over&&i>=cnt&&w[i]?';color:#d33':''}" value="${esc(w[i]||'')}" onchange="reviewSetWinner('${q(st)}',${i},this.value)"></td>`).join('')}
+    </tr>`;
+  }).join('');
+  return `
+    <div class="page-header">
+      <div>
+        <span class="eyebrow" style="background:#E8590C22;color:#E8590C">스마트스토어</span>
+        <h1>리뷰이벤트</h1>
+        <div class="sub">월별로 넘겨 보면서 스토어별 선정수·응모리뷰수·당첨자를 기록해요 · 총예산 = 혜택 × 선정수 · 선정비율 = 선정수 ÷ 응모리뷰수</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" onclick="reviewCopyCounts()">지난달 선정수 불러오기</button>
+        <button class="btn" onclick="reviewAddStore()">+ 스토어 추가</button>
+      </div>
+    </div>
+    <div class="card">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+        <button class="btn" onclick="reviewShift(-1)">◀</button>
+        <b style="font-size:17px;min-width:96px;text-align:center">${v.y}.${String(v.m).padStart(2,'0')}</b>
+        <button class="btn" onclick="reviewShift(1)">▶</button>
+        <button class="btn" onclick="reviewToday()">이번 달</button>
+        <span style="flex:1"></span>
+        <label style="font-size:13px;color:var(--text-secondary)">발표일 <input type="date" class="row-input" value="${esc((rec&&rec.publishDate)||'')}" onchange="reviewSetPublish(this.value)"></label>
+      </div>
+      <div style="overflow-x:auto">
+        <table class="rv-table">
+          <thead><tr>
+            <th style="text-align:left">스토어</th><th>셋팅완료</th><th>선정수</th><th>혜택</th><th>총예산</th><th>선정비율</th><th>응모리뷰수</th>
+            ${Array.from({length:REVIEW_MAX_WINNERS},(_,i)=>`<th>당첨자 ${i+1}</th>`).join('')}
+          </tr></thead>
+          <tbody>${rowsHtml}</tbody>
+          <tfoot><tr style="font-weight:700;background:#F6F7F9">
+            <td>합계</td><td></td><td style="text-align:right">${fmt(tCount)}</td><td></td><td style="text-align:right">${fmt(tBudget)}</td><td style="text-align:right">${tApp&&tCount?(tCount/tApp*100).toFixed(2)+'%':'-'}</td><td style="text-align:right">${fmt(tApp)}</td><td colspan="${REVIEW_MAX_WINNERS}"></td>
+          </tr></tfoot>
+        </table>
+      </div>
+      <div class="sub" style="margin-top:8px">스토어는 가나다순으로 자동 정렬돼요. 당첨자가 선정수보다 많으면 초과분이 빨간색으로 보여요.</div>
+    </div>`;
+}
+
 function renderSelfPromoModal(){
   if(!selfPromoModal) return '';
   const promo = ensurePromotion(); const d = selfPromoModal.draft; const esc = dashEsc;
